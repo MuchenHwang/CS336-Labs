@@ -13,6 +13,8 @@
 - `src/cs336/train.py`：二进制 token 缓存、内存映射采样、训练循环、验证、
   梯度裁剪和 checkpoint 保存/恢复。
 - `src/cs336/inference.py`：加载训练 checkpoint，执行贪心或随机采样文本生成。
+- `src/cs336/export_vllm.py`：将训练 checkpoint 转换为 vLLM 可读取的 Hugging
+  Face Llama 模型目录。
 - `src/cs336/kvcache.py`：KV cache 的追加、形状校验、长度和内存统计。
 - `src/cs336/vector_add_cuda.cu`：PyTorch C++/CUDA 扩展的最小向量加法示例。
 
@@ -316,6 +318,36 @@ uv run cs336-train \
 
 `data/*.bin`、缓存元数据和 checkpoint 都已加入 `.gitignore`。
 
+### 使用 tmux 启动并记录日志
+
+`src/start_training.sh` 会创建 tmux 会话，并通过
+`PYTHONUNBUFFERED=1 ... | tee -a` 实时保存训练日志。默认执行 500 步试训：
+
+```bash
+./src/start_training.sh --session pilot --attach
+```
+
+使用自定义参数：
+
+```bash
+./src/start_training.sh --session pilot -- \
+  --batch-size 1 \
+  --context-length 64 \
+  --max-steps 20 \
+  --log-interval 1
+```
+
+导出仍然存活的 tmux pane 历史：
+
+```bash
+./src/start_training.sh \
+  --session pilot \
+  --export-only \
+  --log logs/pilot-tmux-history.log
+```
+
+`--` 后的参数会追加到默认训练参数之后，因此可以覆盖同名训练选项。
+
 训练前先确认 BPE 词表和训练样本存在：
 
 ```bash
@@ -488,6 +520,59 @@ KV cache 受模型原始 `context_length` 限制。prompt 过长时会保留末�
 生成至少一个 token 留出位置；达到上下文上限后停止。尚未实现滑动窗口 cache
 重定位、无限上下文或批量生成。
 
+## 导出到 vLLM
+
+导出训练 checkpoint：
+
+```bash
+uv run cs336-export-vllm \
+  --checkpoint checkpoints/tinystories.pt \
+  --output exports/tinystories-vllm
+```
+
+导出目录包含：
+
+```text
+config.json
+generation_config.json
+tokenizer_config.json
+special_tokens_map.json
+vocab.json
+merges.txt
+pytorch_model.bin
+export_metadata.json
+```
+
+模型声明为 vLLM 支持的 `LlamaForCausalLM`，并会把原模型 fused QKV 拆分为
+Q/K/V，同时重排 Q/K 维度，使本项目的相邻维度 RoPE 与 Hugging Face Llama 的
+半拆分 RoPE 等价。`lm_head` 在 tied embedding 模式下不会重复保存。
+
+当前 tokenizer 使用 GPT-2 兼容的 `vocab.json` 和 `merges.txt`，没有生成
+`tokenizer.json`，首次启动应使用 slow tokenizer：
+
+```bash
+vllm serve exports/tinystories-vllm \
+  --load-format pt \
+  --tokenizer-mode slow \
+  --dtype float32 \
+  --served-model-name tinystories
+```
+
+安装 `safetensors` 后可以输出更推荐的权重格式：
+
+```bash
+uv run cs336-export-vllm \
+  --checkpoint checkpoints/tinystories.pt \
+  --output exports/tinystories-vllm \
+  --weight-format safetensors
+```
+
+此时 vLLM 启动参数改为 `--load-format safetensors`。输出目录非空时需要增加
+`--overwrite`。
+
+当前环境没有安装 `vLLM`、`transformers` 或 `safetensors`，因此已经验证导出目录
+结构、Llama 权重键和 RoPE 数值等价，但尚未在此环境中实际启动 vLLM server。
+
 ## 调试方法
 
 先检查预分词结果，确认 special token 没有进入普通正则切片：
@@ -563,10 +648,10 @@ PYTHONDONTWRITEBYTECODE=1 uv run pytest -q
 
 当前测试覆盖 RMSNorm、RoPE、模型前向与反向传播、因果掩码、上下文长度限制、
 embedding tying、交叉熵、Muon 正交化、非矩阵回退、余弦学习率调度、批次采样和
-checkpoint 恢复、采样策略、KV cache 数值一致性和推理生成，并包含 Stanford
-CS336 官方的 tokenizer 与 BPE 测试。官方 BPE 速度测试要求小语料训练在 1.5 秒
-内完成；当前实现约需 2.1 秒，因此完整测试套件会在 `test_train_bpe_speed` 处
-失败。
+checkpoint 恢复、采样策略、KV cache 数值一致性、vLLM 导出结构和 RoPE 重排，
+并包含 Stanford CS336 官方的 tokenizer 与 BPE 测试。官方 BPE 速度测试要求小
+语料训练在 1.5 秒内完成；当前实现约需 2.1 秒，因此完整测试套件会在
+`test_train_bpe_speed` 处失败。
 
 ## 已知问题
 

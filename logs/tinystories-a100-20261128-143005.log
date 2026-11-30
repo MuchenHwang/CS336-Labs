@@ -1,0 +1,64 @@
+===== training launch 2026-11-28 14:30:05 CST =====
+session=tinystories-a100
+project=/home/hmc/CS336
+log=/home/hmc/CS336/logs/tinystories-a100-20261128-143005.log
+args= --device cuda:0 --data /home/hmc/CS336/data/TinyStoriesV2-GPT4-train.txt --vocab /home/hmc/CS336/vocab.json --merges /home/hmc/CS336/merges.txt --cache /home/hmc/CS336/data/tinystories_tokens.bin --token-dtype uint16 --context-length 256 --batch-size 32 --d-model 512 --num-layers 6 --num-heads 8 --dropout 0.1 --max-steps 500 --warmup-steps 100 --max-learning-rate 3e-4 --min-learning-rate 3e-5 --weight-decay 0.01 --max-grad-norm 1.0 --eval-interval 100 --eval-batches 20 --checkpoint-interval 100 --log-interval 10 --checkpoint /home/hmc/CS336/checkpoints/tinystories-a100.pt
+
+device=cuda:0 tokens=540796778 cache=/home/hmc/CS336/data/tinystories_tokens.bin train_tokens=486717100 validation_tokens=54079678
+step=1/500 lr=0.00e+00 loss=9.2838
+step=10/500 lr=2.70e-05 loss=9.2669
+step=20/500 lr=5.70e-05 loss=9.2677
+step=30/500 lr=8.70e-05 loss=9.2213
+step=40/500 lr=1.17e-04 loss=9.1654
+step=50/500 lr=1.47e-04 loss=9.0779
+step=60/500 lr=1.77e-04 loss=9.0053
+step=70/500 lr=2.07e-04 loss=8.8868
+step=80/500 lr=2.37e-04 loss=8.7988
+step=90/500 lr=2.67e-04 loss=8.6829
+step=100/500 lr=2.97e-04 loss=8.5675
+validation step=100 loss=8.4996
+step=110/500 lr=3.00e-04 loss=8.4702
+step=120/500 lr=2.98e-04 loss=8.3638
+step=130/500 lr=2.96e-04 loss=8.2990
+step=140/500 lr=2.94e-04 loss=8.1782
+step=150/500 lr=2.90e-04 loss=8.0780
+step=160/500 lr=2.86e-04 loss=8.0318
+step=170/500 lr=2.81e-04 loss=7.9633
+step=180/500 lr=2.75e-04 loss=7.8451
+step=190/500 lr=2.68e-04 loss=7.8037
+step=200/500 lr=2.61e-04 loss=7.7066
+validation step=200 loss=7.6230
+step=210/500 lr=2.53e-04 loss=7.6812
+step=220/500 lr=2.45e-04 loss=7.5816
+step=230/500 lr=2.36e-04 loss=7.5017
+step=240/500 lr=2.27e-04 loss=7.4412
+step=250/500 lr=2.17e-04 loss=7.2876
+step=260/500 lr=2.07e-04 loss=7.2461
+step=270/500 lr=1.97e-04 loss=7.1976
+step=280/500 lr=1.87e-04 loss=7.0016
+step=290/500 lr=1.76e-04 loss=7.0399
+step=300/500 lr=1.66e-04 loss=6.9200
+validation step=300 loss=6.7308
+step=310/500 lr=1.55e-04 loss=6.9054
+step=320/500 lr=1.44e-04 loss=6.8504
+step=330/500 lr=1.34e-04 loss=6.7659
+step=340/500 lr=1.24e-04 loss=6.8054
+step=350/500 lr=1.14e-04 loss=6.6541
+step=360/500 lr=1.04e-04 loss=6.7005
+step=370/500 lr=9.48e-05 loss=6.6547
+step=380/500 lr=8.59e-05 loss=6.5244
+step=390/500 lr=7.75e-05 loss=6.5789
+step=400/500 lr=6.97e-05 loss=6.4828
+validation step=400 loss=6.3136
+step=410/500 lr=6.25e-05 loss=6.4420
+step=420/500 lr=5.59e-05 loss=6.4032
+step=430/500 lr=5.00e-05 loss=6.4264
+step=440/500 lr=4.48e-05 loss=6.4171
+step=450/500 lr=4.03e-05 loss=6.4347
+step=460/500 lr=3.66e-05 loss=6.3766
+step=470/500 lr=3.37e-05 loss=6.4035
+step=480/500 lr=3.17e-05 loss=6.4090
+step=490/500 lr=3.04e-05 loss=6.3822
+step=500/500 lr=3.00e-05 loss=6.3688
+validation step=500 loss=6.1850
+checkpoint saved to /home/hmc/CS336/checkpoints/tinystories-a100.pt
