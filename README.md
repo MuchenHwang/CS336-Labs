@@ -1,5 +1,7 @@
 # TransformerLab
 
+一个cs336的lab1，额外实现了将实现的模型通过vllm部署到本地的export_vllm.py与训练/部署/推理的bash脚本
+
 从零实现 BPE 分词器、编码器、解码器、Transformer 语言模型和 Muon 训练
 优化器。当前模块包括：
 
