@@ -1,10 +1,8 @@
 import os
 import regex as re
-import argparse
 from typing import BinaryIO
 from collections import Counter
 from multiprocessing import Pool
-from pathlib import Path
 import json
 
 SPECIAL_TOKENS = ["<|endoftext|>"]
@@ -22,8 +20,6 @@ def find_chunk_boundaries(
     Chunk the file into parts that can be counted independently.
     May return fewer chunks if the boundaries end up overlapping.
     """
-    assert isinstance(split_special_token, bytes), "Must represent special token as a bytestring"
-
     # Get total file size in bytes
     file.seek(0, os.SEEK_END)
     file_size = file.tell()
@@ -82,14 +78,11 @@ def process_chunk(path: str, start: int, end: int) -> Counter:
 
 def build_pretoken_counts(path: str, boundaries: list[int]) -> Counter:
     ranges = list(zip(boundaries[:-1], boundaries[1:]))
-    if not ranges:
-        return Counter()
-
     tasks = [(path, s, e) for s, e in ranges]
 
     with Pool(processes=len(tasks)) as pool:
         local_counters = pool.starmap(process_chunk, tasks)
-    total = Counter()
+    total: Counter[str] = Counter()
 
     for c in local_counters:
         total.update(c)
@@ -113,7 +106,7 @@ def to_bpe_input(
     return splits, specials
 
 def count_pairs(splits: dict[tuple[bytes, ...], int]) -> Counter:
-    pair_counts = Counter()
+    pair_counts: Counter[tuple[bytes, bytes]] = Counter()
     for symbols, freq in splits.items():
         for i in range(len(symbols) - 1):
             pair_counts[(symbols[i], symbols[i + 1])] += freq
@@ -196,10 +189,7 @@ def token_to_unicode(token: bytes) -> str:
 
 
 def unicode_to_token(text: str) -> bytes:
-    try:
-        return bytes(BYTE_DECODER[character] for character in text)
-    except KeyError as error:
-        raise ValueError(f"Invalid encoded token: {text!r}") from error
+    return bytes(BYTE_DECODER[character] for character in text)
 
 
 def save_bpe(
@@ -212,11 +202,6 @@ def save_bpe(
     encoded_vocab: dict[str, int] = {}
     for token_id, token_bytes in sorted(vocab.items()):
         encoded_token = token_to_unicode(token_bytes)
-        if encoded_token in encoded_vocab:
-            raise ValueError(
-                f"Duplicate vocabulary token at IDs "
-                f"{encoded_vocab[encoded_token]} and {token_id}"
-            )
         encoded_vocab[encoded_token] = token_id
 
     with open(vocab_path, "w", encoding="utf-8", newline="\n") as f:
@@ -238,30 +223,15 @@ def load_bpe(
     with open(vocab_path, "r", encoding="utf-8") as f:
         encoded_vocab = json.load(f)
 
-    if not isinstance(encoded_vocab, dict):
-        raise ValueError("Vocabulary file must contain a JSON object")
-
     vocab: dict[int, bytes] = {}
     for encoded_token, token_id in encoded_vocab.items():
-        if not isinstance(encoded_token, str):
-            raise ValueError(f"Invalid vocabulary token: {encoded_token!r}")
-        if not isinstance(token_id, int) or isinstance(token_id, bool):
-            raise ValueError(f"Invalid token ID: {token_id!r}")
-        if token_id in vocab:
-            raise ValueError(f"Duplicate token ID in vocabulary: {token_id}")
         vocab[token_id] = unicode_to_token(encoded_token)
 
     merges: list[tuple[bytes, bytes]] = []
     with open(merges_path, "r", encoding="utf-8") as f:
-        for line_number, line in enumerate(f, start=1):
-            fields = line.rstrip("\n").split(" ")
-            if len(fields) != 2:
-                raise ValueError(
-                    f"Invalid merge on line {line_number}: {line.rstrip()!r}"
-                )
-            merges.append(
-                (unicode_to_token(fields[0]), unicode_to_token(fields[1]))
-            )
+        for line in f:
+            left, right = line.rstrip("\n").split(" ")
+            merges.append((unicode_to_token(left), unicode_to_token(right)))
 
     return vocab, merges
 

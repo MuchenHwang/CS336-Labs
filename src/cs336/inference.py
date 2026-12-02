@@ -28,16 +28,6 @@ class GenerationConfig:
     top_p: float = 0.95
     seed: int = 0
 
-    def __post_init__(self) -> None:
-        if self.max_new_tokens <= 0:
-            raise ValueError("max_new_tokens must be positive")
-        if self.temperature < 0.0:
-            raise ValueError("temperature must be non-negative")
-        if self.top_k < 0:
-            raise ValueError("top_k must be non-negative")
-        if not 0.0 < self.top_p <= 1.0:
-            raise ValueError("top_p must be in (0, 1]")
-
 
 def load_model_from_checkpoint(
     checkpoint_path: str | Path,
@@ -51,15 +41,9 @@ def load_model_from_checkpoint(
         weights_only=True,
         mmap=True,
     )
-    if not isinstance(checkpoint, dict):
-        raise ValueError("checkpoint must contain a dictionary")
 
     model_state = checkpoint.get("model")
     model_config = checkpoint.get("model_config", checkpoint.get("config"))
-    if not isinstance(model_state, dict):
-        raise ValueError("checkpoint is missing a model state dictionary")
-    if not isinstance(model_config, dict):
-        raise ValueError("checkpoint is missing the model configuration")
 
     model = TransformerLM(TransformerConfig(**model_config))
     model.load_state_dict(model_state)
@@ -94,20 +78,10 @@ def sample_next_token(
     generator: torch.Generator | None = None,
 ) -> Tensor:
     """Sample one vocabulary index using greedy, top-k, and top-p decoding."""
-    if logits.ndim != 1:
-        raise ValueError("logits must have shape (vocab_size,)")
-    if not torch.isfinite(logits).any():
-        raise FloatingPointError("all token logits are non-finite")
-
-    finite_logits = torch.where(
-        torch.isfinite(logits),
-        logits,
-        torch.full_like(logits, -torch.inf),
-    )
     if config.temperature == 0.0:
-        return torch.argmax(finite_logits)
+        return torch.argmax(logits)
 
-    scaled_logits = finite_logits.float() / config.temperature
+    scaled_logits = logits.float() / config.temperature
     if config.top_k > 0:
         k = min(config.top_k, scaled_logits.numel())
         if k < scaled_logits.numel():
@@ -157,23 +131,13 @@ def generate_token_ids(
 ) -> list[int]:
     """Generate token IDs after a non-empty prompt."""
     if device is None:
-        try:
-            parameter = next(model.parameters())
-        except StopIteration as error:
-            raise ValueError("model has no parameters") from error
-        device = parameter.device
+        device = next(model.parameters()).device
     else:
         device = torch.device(device)
 
     prompt = torch.as_tensor(prompt_ids, dtype=torch.long).flatten().to(device)
-    if prompt.numel() == 0:
-        raise ValueError("prompt must contain at least one token")
-    if not hasattr(model, "forward_with_cache"):
-        raise TypeError("model must implement forward_with_cache()")
 
     context_length = int(model.config.context_length)
-    if context_length < 2:
-        raise ValueError("context_length must be at least 2 for generation")
     prompt = prompt[-context_length:]
     if prompt.numel() == context_length:
         prompt = prompt[-(context_length - 1) :]
@@ -181,8 +145,6 @@ def generate_token_ids(
         config.max_new_tokens,
         context_length - prompt.numel(),
     )
-    if max_new_tokens <= 0:
-        raise ValueError("prompt leaves no room in the model context")
 
     generated_ids: list[int] = []
     generator = _generator_for(torch.device(device), config.seed)
@@ -226,8 +188,6 @@ def generate_text(
 ) -> str:
     """Generate and decode a continuation for a text prompt."""
     prompt_ids = encoder.encode(prompt)
-    if not prompt_ids:
-        raise ValueError("prompt encodes to an empty token sequence")
     generated_ids = generate_token_ids(
         model,
         prompt_ids,
@@ -273,12 +233,6 @@ def main() -> None:
     )
 
     vocab, merges = load_bpe(args.vocab, args.merges)
-    if len(vocab) != model.config.vocab_size:
-        raise ValueError(
-            f"tokenizer vocabulary size {len(vocab)} does not match "
-            f"checkpoint vocabulary size {model.config.vocab_size}"
-        )
-
     encoder = BPEEncoder(vocab, merges, SPECIAL_TOKENS)
     decoder = BPEDecoder(vocab)
     completion = generate_text(

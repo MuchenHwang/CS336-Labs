@@ -92,25 +92,14 @@ class BPEEncoder:
 
         if piece in self.special_set:
             token_bytes = piece.encode("utf-8")
-            token_id = self.token_to_id.get(token_bytes)
-            if token_id is None:
-                raise ValueError(
-                    f"Special token {piece!r} is missing from the vocabulary"
-                )
-            result = (token_id,)
+            result: tuple[int, ...] = (self.token_to_id[token_bytes],)
         else:
             symbols = self._apply_merges(
                 [bytes([byte]) for byte in piece.encode("utf-8")]
             )
-            try:
-                result = tuple(
-                    self.token_to_id[token_bytes] for token_bytes in symbols
-                )
-            except KeyError as error:
-                token_bytes = error.args[0]
-                raise ValueError(
-                    f"Token {token_bytes!r} is missing from the vocabulary"
-                ) from error
+            result = tuple(
+                self.token_to_id[token_bytes] for token_bytes in symbols
+            )
 
         self._cache[piece] = result
         return result

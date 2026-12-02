@@ -10,10 +10,7 @@ class BPEDecoder:
         self.vocab = dict(vocab)
 
     def token_bytes(self, token_id: int) -> bytes:
-        try:
-            return self.vocab[token_id]
-        except KeyError as error:
-            raise ValueError(f"Unknown token ID: {token_id}") from error
+        return self.vocab[token_id]
 
     def decode(self, token_ids: Iterable[int]) -> str:
         token_bytes = b"".join(

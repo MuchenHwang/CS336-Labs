@@ -41,32 +41,6 @@ class TrainingConfig:
     log_interval: int = 10
     seed: int = 0
 
-    def __post_init__(self) -> None:
-        if self.context_length <= 0:
-            raise ValueError("context_length must be positive")
-        if self.batch_size <= 0:
-            raise ValueError("batch_size must be positive")
-        if self.max_steps <= 0:
-            raise ValueError("max_steps must be positive")
-        if not 0 <= self.warmup_steps < self.max_steps:
-            raise ValueError("warmup_steps must be in [0, max_steps)")
-        if not 0.0 <= self.min_learning_rate <= self.max_learning_rate:
-            raise ValueError(
-                "learning rates must satisfy 0 <= min <= max_learning_rate"
-            )
-        if self.weight_decay < 0.0:
-            raise ValueError("weight_decay must be non-negative")
-        if self.max_grad_norm <= 0.0:
-            raise ValueError("max_grad_norm must be positive")
-        if self.eval_interval < 0:
-            raise ValueError("eval_interval must be non-negative")
-        if self.eval_batches <= 0:
-            raise ValueError("eval_batches must be positive")
-        if self.checkpoint_interval < 0:
-            raise ValueError("checkpoint_interval must be non-negative")
-        if self.log_interval <= 0:
-            raise ValueError("log_interval must be positive")
-
 
 def get_batch(
     dataset: Tensor | np.ndarray,
@@ -76,26 +50,10 @@ def get_batch(
     generator: torch.Generator | None = None,
 ) -> tuple[Tensor, Tensor]:
     """Sample next-token prediction inputs and targets from a 1D token stream."""
-    if dataset.ndim != 1:
-        raise ValueError("dataset must be a one-dimensional token stream")
-    if torch.is_tensor(dataset):
-        if dataset.dtype not in (
-            torch.int8,
-            torch.int16,
-            torch.int32,
-            torch.int64,
-            torch.uint8,
-        ):
-            raise ValueError("dataset must contain integer token IDs")
-        dataset_length = dataset.numel()
-    else:
-        if not np.issubdtype(dataset.dtype, np.integer):
-            raise ValueError("dataset must contain integer token IDs")
+    if isinstance(dataset, np.ndarray):
         dataset_length = int(dataset.size)
-
-    if dataset_length <= context_length:
-        raise ValueError("dataset is too short for the requested context length")
-
+    else:
+        dataset_length = dataset.numel()
     num_starts = dataset_length - context_length
     starts = torch.randint(
         0,
@@ -106,10 +64,10 @@ def get_batch(
     offsets = torch.arange(context_length + 1)
     indices = starts[:, None] + offsets[None, :]
 
-    if torch.is_tensor(dataset):
-        chunks = dataset[indices]
-    else:
+    if isinstance(dataset, np.ndarray):
         chunks = torch.from_numpy(np.array(dataset[indices.numpy()], copy=True))
+    else:
+        chunks = dataset[indices]
 
     chunks = chunks.to(device=device, dtype=torch.long)
     return chunks[:, :-1].contiguous(), chunks[:, 1:].contiguous()
@@ -184,8 +142,6 @@ def load_checkpoint(
         map_location=device,
         weights_only=True,
     )
-    if not isinstance(checkpoint, dict) or "step" not in checkpoint:
-        raise ValueError("invalid training checkpoint")
 
     model.load_state_dict(checkpoint["model"])
     optimizer.load_state_dict(checkpoint["optimizer"])
@@ -246,8 +202,6 @@ def train(
             generator,
         )
         _, loss = model(inputs, targets)
-        if not torch.isfinite(loss):
-            raise FloatingPointError(f"non-finite loss at step {step}")
 
         optimizer.zero_grad(set_to_none=True)
         loss.backward()
@@ -281,12 +235,11 @@ def train(
             )
             log(f"validation step={completed_steps} loss={validation_loss:.4f}")
 
-        should_checkpoint = (
+        if (
             checkpoint_path is not None
             and config.checkpoint_interval > 0
             and completed_steps % config.checkpoint_interval == 0
-        )
-        if should_checkpoint:
+        ):
             save_checkpoint(
                 checkpoint_path,
                 model,
@@ -312,10 +265,7 @@ def _token_cache_metadata_path(cache_path: Path) -> Path:
 
 
 def _normalize_token_dtype(dtype: str | np.dtype) -> np.dtype:
-    normalized = np.dtype(dtype).newbyteorder("<")
-    if normalized not in (np.dtype("<u2"), np.dtype("<i4")):
-        raise ValueError("token cache dtype must be uint16 or int32")
-    return normalized
+    return np.dtype(dtype).newbyteorder("<")
 
 
 def _file_signature(path: Path) -> dict[str, str | int]:
@@ -359,13 +309,13 @@ def _valid_cache_token_count(
         with metadata_path.open("r", encoding="utf-8") as metadata_file:
             metadata = json.load(metadata_file)
         num_tokens = int(metadata["num_tokens"])
-    except (OSError, ValueError, TypeError, KeyError, json.JSONDecodeError):
+    except (ValueError, KeyError, json.JSONDecodeError):
         return None
 
     if metadata.get("signature") != signature:
         return None
     expected_size = num_tokens * dtype.itemsize
-    if num_tokens <= 0 or cache_path.stat().st_size != expected_size:
+    if cache_path.stat().st_size != expected_size:
         return None
     return num_tokens
 
@@ -416,8 +366,6 @@ def build_token_cache(
     vocab_path = Path(vocab_path)
     merges_path = Path(merges_path)
     token_dtype = _normalize_token_dtype(dtype)
-    if max_tokens is not None and max_tokens <= 0:
-        raise ValueError("max_tokens must be positive")
 
     cache_path.parent.mkdir(parents=True, exist_ok=True)
     signature = _token_cache_signature(
@@ -469,9 +417,6 @@ def build_token_cache(
                     break
             flush_pending()
 
-        if num_tokens == 0:
-            raise ValueError(f"no tokens found in {source_path}")
-
         os.replace(temporary_path, cache_path)
         _write_cache_metadata(cache_path, signature, num_tokens)
     except BaseException:
@@ -491,8 +436,6 @@ def load_token_cache(
         dtype=token_dtype,
         mode="r",
     )
-    if tokens.ndim != 1:
-        raise ValueError("token cache must be a one-dimensional array")
     return tokens
 
 
@@ -513,8 +456,6 @@ def get_or_build_token_cache(
     vocab_path = Path(vocab_path)
     merges_path = Path(merges_path)
     token_dtype = _normalize_token_dtype(dtype)
-    if max_tokens is not None and max_tokens <= 0:
-        raise ValueError("max_tokens must be positive")
 
     signature = _token_cache_signature(
         source_path,
@@ -599,8 +540,6 @@ def build_parser() -> argparse.ArgumentParser:
 
 def main() -> None:
     args = build_parser().parse_args()
-    if not 0.0 <= args.valid_fraction < 1.0:
-        raise ValueError("valid_fraction must be in [0, 1)")
 
     torch.manual_seed(args.seed)
     device = torch.device(args.device)
@@ -610,11 +549,6 @@ def main() -> None:
         merges,
         ["<|endoftext|>"],
     )
-    if max(vocab) > np.iinfo(np.dtype(args.token_dtype)).max:
-        raise ValueError(
-            f"vocabulary IDs do not fit in {args.token_dtype}; "
-            "use --token-dtype int32"
-        )
     tokens = get_or_build_token_cache(
         args.data,
         args.cache,
@@ -633,18 +567,6 @@ def main() -> None:
     else:
         train_data = tokens
         validation_data = None
-
-    minimum_tokens = args.context_length + 1
-    if train_data.size < minimum_tokens:
-        raise ValueError(
-            f"training split has {train_data.size} tokens; "
-            f"at least {minimum_tokens} are required"
-        )
-    if validation_data is not None and validation_data.size < minimum_tokens:
-        raise ValueError(
-            f"validation split has {validation_data.size} tokens; "
-            f"at least {minimum_tokens} are required"
-        )
 
     model_config = TransformerConfig(
         vocab_size=len(vocab),

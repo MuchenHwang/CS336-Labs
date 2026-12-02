@@ -2,7 +2,7 @@
 
 一个cs336的lab1，额外实现了将实现的模型通过vllm部署到本地的export_vllm.py与训练/部署/推理的bash脚本
 
-从零实现 BPE 分词器、编码器、解码器、Transformer 语言模型和 Muon 训练
+**使用原版框架**实现了 BPE 分词器、编码器、解码器、Transformer 语言模型和 Muon 训练
 优化器。当前模块包括：
 
 - `src/cs336/tokenizer.py`：BPE 训练、预分词、merge 学习与结果保存。
@@ -17,9 +17,10 @@
 - `src/cs336/inference.py`：加载训练 checkpoint，执行贪心或随机采样文本生成。
 - `src/cs336/export_vllm.py`：将训练 checkpoint 转换为 vLLM 可读取的 Hugging
   Face Llama 模型目录。
-- `src/cs336/kvcache.py`：KV cache 的追加、形状校验、长度和内存统计。
+- `src/cs336/kvcache.py`：KV cache 的追加、长度和内存统计。
 
 以下命令均在项目根目录运行。
+训练语料文件过大，无法推送到github。训练bpe分词器与transformer需要且仅需要在本地根目录新建data文件夹存放训练需要的的txt文件。
 
 ## 环境
 

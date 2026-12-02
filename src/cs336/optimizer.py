@@ -16,11 +16,6 @@ def zeropower_via_newtonschulz5(
     steps: int = 5,
 ) -> Tensor:
     """Approximate the orthogonal polar factor with Newton-Schulz iteration."""
-    if gradient.ndim != 2:
-        raise ValueError("Muon only supports two-dimensional parameters")
-    if steps < 1:
-        raise ValueError("steps must be at least 1")
-
     original_dtype = gradient.dtype
     work_dtype = (
         torch.float32
@@ -62,19 +57,6 @@ class Muon(Optimizer):
         eps: float = 1e-8,
         weight_decay: float = 0.01,
     ) -> None:
-        if lr < 0.0:
-            raise ValueError(f"Invalid learning rate: {lr}")
-        if eps < 0.0:
-            raise ValueError(f"Invalid epsilon: {eps}")
-        if len(betas) != 2:
-            raise ValueError("betas must contain exactly two values")
-        if not 0.0 <= betas[0] < 1.0:
-            raise ValueError(f"Invalid beta1: {betas[0]}")
-        if not 0.0 <= betas[1] < 1.0:
-            raise ValueError(f"Invalid beta2: {betas[1]}")
-        if weight_decay < 0.0:
-            raise ValueError(f"Invalid weight_decay: {weight_decay}")
-
         defaults = dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay)
         super().__init__(params, defaults)
 
@@ -95,8 +77,6 @@ class Muon(Optimizer):
                 if p.grad is None:
                     continue
                 grad = p.grad
-                if grad.is_sparse:
-                    raise RuntimeError("Muon does not support sparse gradients")
 
                 if p.ndim == 2:
                     momentum = self.state[p].get("momentum_buffer")
@@ -162,18 +142,6 @@ def get_lr_cosine_schedule(
     cosine_cycle_iters: int,
 ) -> float:
     """Get the learning rate for linear warmup followed by cosine decay."""
-    if it < 0:
-        raise ValueError("iteration must be non-negative")
-    if warmup_iters < 0:
-        raise ValueError("warmup_iters must be non-negative")
-    if cosine_cycle_iters < warmup_iters:
-        raise ValueError("cosine_cycle_iters must be >= warmup_iters")
-    if not 0.0 <= min_learning_rate <= max_learning_rate:
-        raise ValueError(
-            "learning rates must satisfy 0 <= min_learning_rate "
-            "<= max_learning_rate"
-        )
-
     if warmup_iters > 0 and it < warmup_iters:
         return max_learning_rate * it / warmup_iters
 

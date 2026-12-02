@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import math
 from dataclasses import dataclass
+from typing import cast
 
 import torch
 from torch import Tensor, nn
@@ -31,31 +32,17 @@ class TransformerConfig:
     tie_embeddings: bool = True
 
     def __post_init__(self) -> None:
-        if self.vocab_size <= 0:
-            raise ValueError("vocab_size must be positive")
-        if self.context_length <= 0:
-            raise ValueError("context_length must be positive")
-        if self.d_model <= 0 or self.num_layers <= 0 or self.num_heads <= 0:
-            raise ValueError("d_model, num_layers, and num_heads must be positive")
         if self.d_model % self.num_heads != 0:
             raise ValueError("d_model must be divisible by num_heads")
 
         head_dim = self.d_model // self.num_heads
         if head_dim % 2 != 0:
             raise ValueError("The attention head dimension must be even for RoPE")
-        if not 0.0 <= self.dropout < 1.0:
-            raise ValueError("dropout must be in [0, 1)")
-        if self.rope_theta <= 0:
-            raise ValueError("rope_theta must be positive")
-        if self.norm_eps <= 0:
-            raise ValueError("norm_eps must be positive")
 
         if self.d_ff is None:
             # Match the usual 8/3 SwiGLU expansion, rounded to a friendly size.
             d_ff = math.ceil((8 * self.d_model / 3) / 64) * 64
             object.__setattr__(self, "d_ff", d_ff)
-        elif self.d_ff <= 0:
-            raise ValueError("d_ff must be positive")
 
 
 class RMSNorm(nn.Module):
@@ -84,9 +71,6 @@ class RotaryPositionalEmbedding(nn.Module):
         theta: float = 10_000.0,
     ) -> None:
         super().__init__()
-        if head_dim % 2 != 0:
-            raise ValueError("head_dim must be even")
-
         inverse_frequencies = 1.0 / (
             theta
             ** (
@@ -102,11 +86,6 @@ class RotaryPositionalEmbedding(nn.Module):
     def forward(self, x: Tensor, start_pos: int = 0) -> Tensor:
         sequence_length = x.shape[-2]
         end_pos = start_pos + sequence_length
-        if start_pos < 0 or end_pos > self.cos.shape[0]:
-            raise ValueError(
-                f"Position range [{start_pos}, {end_pos}) exceeds the "
-                f"configured RoPE context length {self.cos.shape[0]}"
-            )
 
         cos = self.cos[start_pos:end_pos].to(dtype=x.dtype)[None, None, :, :]
         sin = self.sin[start_pos:end_pos].to(dtype=x.dtype)[None, None, :, :]
@@ -125,9 +104,6 @@ class CausalMultiHeadSelfAttention(nn.Module):
 
     def __init__(self, config: TransformerConfig) -> None:
         super().__init__()
-        if config.d_model % config.num_heads != 0:
-            raise ValueError("d_model must be divisible by num_heads")
-
         self.num_heads = config.num_heads
         self.head_dim = config.d_model // config.num_heads
         self.qkv_projection = nn.Linear(
@@ -227,20 +203,19 @@ class SwiGLU(nn.Module):
 
     def __init__(self, config: TransformerConfig) -> None:
         super().__init__()
-        if config.d_ff is None:
-            raise ValueError("d_ff must be configured")
+        d_ff = cast(int, config.d_ff)
         self.gate_projection = nn.Linear(
             config.d_model,
-            config.d_ff,
+            d_ff,
             bias=False,
         )
         self.up_projection = nn.Linear(
             config.d_model,
-            config.d_ff,
+            d_ff,
             bias=False,
         )
         self.down_projection = nn.Linear(
-            config.d_ff,
+            d_ff,
             config.d_model,
             bias=False,
         )
@@ -281,9 +256,7 @@ class TransformerBlock(nn.Module):
         x = x + self.residual_dropout(attention_output)
         x = x + self.residual_dropout(self.mlp(self.mlp_norm(x)))
         if use_cache:
-            if present is None:
-                raise RuntimeError("attention did not return a KV cache")
-            return x, present
+            return x, cast(KVCacheLayer, present)
         return x
 
 
@@ -323,9 +296,6 @@ class TransformerLM(nn.Module):
         token_ids: Tensor,
         targets: Tensor | None = None,
     ) -> Tensor | tuple[Tensor, Tensor]:
-        if token_ids.ndim != 2:
-            raise ValueError("token_ids must have shape (batch, sequence)")
-
         sequence_length = token_ids.shape[1]
         if sequence_length > self.config.context_length:
             raise ValueError(
@@ -340,8 +310,6 @@ class TransformerLM(nn.Module):
 
         if targets is None:
             return logits
-        if targets.shape != token_ids.shape:
-            raise ValueError("targets must have the same shape as token_ids")
 
         loss = F.cross_entropy(
             logits.reshape(-1, self.config.vocab_size),
@@ -356,11 +324,6 @@ class TransformerLM(nn.Module):
         past_key_values: KVCache | None = None,
     ) -> tuple[Tensor, KVCache]:
         """Run one cached prefill/decode step and return logits plus KV cache."""
-        if token_ids.ndim != 2:
-            raise ValueError("token_ids must have shape (batch, sequence)")
-        if token_ids.shape[1] == 0:
-            raise ValueError("token_ids must contain at least one token")
-
         batch_size, sequence_length = token_ids.shape
         past_length = 0
         if past_key_values is None:

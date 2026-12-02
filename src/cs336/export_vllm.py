@@ -4,13 +4,13 @@ import argparse
 import json
 import shutil
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import torch
 from torch import Tensor
 
 from .inference import END_OF_TEXT, load_model_from_checkpoint
-from .model import TransformerConfig, TransformerLM
+from .model import TransformerConfig
 from .tokenizer import load_bpe
 
 
@@ -33,14 +33,6 @@ def _reorder_rope_dimensions(
     head_dim: int,
 ) -> Tensor:
     """Convert adjacent RoPE pairs to Hugging Face Llama's split-half layout."""
-    if weight.shape[0] != num_heads * head_dim:
-        raise ValueError(
-            f"projection has {weight.shape[0]} output rows, expected "
-            f"{num_heads * head_dim}"
-        )
-    if head_dim % 2 != 0:
-        raise ValueError("head_dim must be even")
-
     permutation = torch.cat(
         (
             torch.arange(0, head_dim, 2),
@@ -56,30 +48,16 @@ def convert_state_dict(
     config: TransformerConfig,
 ) -> dict[str, Tensor]:
     """Convert the project's TransformerLM weights to LlamaForCausalLM keys."""
-    if config.d_ff is None:
-        raise ValueError("model config must define d_ff")
-
     converted: dict[str, Tensor] = {
         "model.embed_tokens.weight": state_dict["token_embeddings.weight"],
         "model.norm.weight": state_dict["final_norm.weight"],
     }
     head_dim = config.d_model // config.num_heads
-    consumed = {
-        "token_embeddings.weight",
-        "final_norm.weight",
-        "lm_head.weight",
-    }
 
     for layer_index in range(config.num_layers):
         source = f"layers.{layer_index}"
         target = f"model.layers.{layer_index}"
         fused_qkv = state_dict[f"{source}.attention.qkv_projection.weight"]
-        expected_qkv_shape = (3 * config.d_model, config.d_model)
-        if tuple(fused_qkv.shape) != expected_qkv_shape:
-            raise ValueError(
-                f"layer {layer_index} QKV weight has shape "
-                f"{tuple(fused_qkv.shape)}, expected {expected_qkv_shape}"
-            )
 
         query, key, value = fused_qkv.chunk(3, dim=0)
         converted[f"{target}.self_attn.q_proj.weight"] = (
@@ -108,29 +86,8 @@ def convert_state_dict(
             f"{source}.mlp.down_projection.weight"
         ]
 
-        consumed.update(
-            {
-                f"{source}.attention.qkv_projection.weight",
-                f"{source}.attention.output_projection.weight",
-                f"{source}.attention_norm.weight",
-                f"{source}.mlp_norm.weight",
-                f"{source}.mlp.gate_projection.weight",
-                f"{source}.mlp.up_projection.weight",
-                f"{source}.mlp.down_projection.weight",
-            }
-        )
-
     if not config.tie_embeddings:
         converted["lm_head.weight"] = state_dict["lm_head.weight"]
-
-    missing = consumed - state_dict.keys()
-    unexpected = state_dict.keys() - consumed
-    if missing:
-        raise ValueError(f"checkpoint is missing parameters: {sorted(missing)}")
-    if unexpected:
-        raise ValueError(
-            f"checkpoint contains unsupported parameters: {sorted(unexpected)}"
-        )
 
     return {
         name: tensor.detach().cpu().contiguous()
@@ -145,14 +102,13 @@ def build_llama_config(
     torch_dtype: str,
 ) -> dict[str, Any]:
     """Build the Hugging Face Llama config consumed by vLLM."""
-    if config.d_ff is None:
-        raise ValueError("model config must define d_ff")
+    d_ff = cast(int, config.d_ff)
     return {
         "architectures": ["LlamaForCausalLM"],
         "model_type": "llama",
         "vocab_size": config.vocab_size,
         "hidden_size": config.d_model,
-        "intermediate_size": config.d_ff,
+        "intermediate_size": d_ff,
         "num_hidden_layers": config.num_layers,
         "num_attention_heads": config.num_heads,
         "num_key_value_heads": config.num_heads,
@@ -208,12 +164,7 @@ def _save_weights(
         torch.save(state_dict, weight_path)
         return weight_path
 
-    try:
-        from safetensors.torch import save_file
-    except ImportError as error:
-        raise RuntimeError(
-            "safetensors is not installed; install it or use --weight-format pt"
-        ) from error
+    from safetensors.torch import save_file
 
     weight_path = output_path / "model.safetensors"
     save_file(state_dict, weight_path)
@@ -281,9 +232,6 @@ def export_checkpoint_to_vllm(
     overwrite: bool = False,
 ) -> Path:
     """Export a training checkpoint as a Hugging Face Llama model directory."""
-    if weight_format not in {"pt", "safetensors"}:
-        raise ValueError("weight_format must be 'pt' or 'safetensors'")
-
     checkpoint_path = Path(checkpoint_path)
     output_path = Path(output_path)
     vocab_path = Path(vocab_path)
@@ -292,22 +240,13 @@ def export_checkpoint_to_vllm(
         checkpoint_path,
         device="cpu",
     )
-    if not isinstance(model, TransformerLM):
-        raise TypeError("checkpoint did not produce a TransformerLM")
 
     vocab, _ = load_bpe(vocab_path, merges_path)
-    if len(vocab) != model.config.vocab_size:
-        raise ValueError(
-            f"tokenizer vocabulary size {len(vocab)} does not match model "
-            f"vocabulary size {model.config.vocab_size}"
-        )
     eos_bytes = eos_token.encode("utf-8")
     eos_ids = [
         token_id for token_id, token_bytes in vocab.items()
         if token_bytes == eos_bytes
     ]
-    if not eos_ids:
-        raise ValueError(f"tokenizer vocabulary does not contain {eos_token!r}")
     eos_token_id = min(eos_ids)
 
     _prepare_output_directory(output_path, overwrite)
