@@ -37,6 +37,52 @@ source .venv/bin/activate
 python -c "import cs336"
 ```
 
+## 测试
+
+测试使用 `pytest`，测试数据、参考结果和快照已放在 `tests/fixtures/` 与
+`tests/_snapshots/` 中，无需提前准备 `data/` 目录。首次运行前先同步依赖：
+
+```bash
+uv sync
+```
+
+运行完整测试套件：
+
+```bash
+uv run pytest
+```
+
+常用测试文件及其覆盖范围：
+
+- `tests/test_train_bpe.py`：BPE 训练、训练速度和特殊 token。
+- `tests/test_tokenizer.py`：编解码往返、GPT-2 参考实现对齐和内存占用。
+- `tests/test_model.py`：RMSNorm、RoPE、Transformer 前向/反向及因果掩码。
+- `tests/test_optimizer.py`：Muon 优化器和学习率调度。
+- `tests/test_train.py`：训练数据采样、token 缓存和 checkpoint 恢复。
+- `tests/test_inference.py`、`tests/test_kvcache.py`：文本生成与 KV cache。
+- `tests/test_export_vllm.py`：vLLM/Llama 模型目录导出。
+
+只运行一个测试文件：
+
+```bash
+uv run pytest tests/test_model.py
+```
+
+只运行一个测试用例：
+
+```bash
+uv run pytest tests/test_tokenizer.py::test_roundtrip_ascii_string
+```
+
+显示每个用例的结果，并在第一次失败时停止：
+
+```bash
+uv run pytest -vv -x
+```
+
+如果已经激活 `.venv`，也可以将上述命令中的 `uv run pytest` 替换为
+`pytest`。
+
 ## 训练 BPE
 
 当前训练入口使用：
